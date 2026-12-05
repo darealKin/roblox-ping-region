@@ -1,0 +1,17 @@
+# Roblox place/model builds (the shipped model and GUI source are kept)
+*.rbxl
+*.rbxlx
+*.rbxm
+*.rbxl.lock
+*.rbxlx.lock
+
+# Rojo
+sourcemap.json
+/build/
+
+# Tooling / OS
+/Packages/
+.env
+.DS_Store
+Thumbs.db
+desktop.ini

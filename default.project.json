@@ -1,0 +1,20 @@
+{
+  "name": "roblox-ping-region",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "PingRegion": { "$path": "src/shared" }
+    },
+    "ServerScriptService": {
+      "PingRegion": { "$path": "src/server" }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "PingRegion": { "$path": "src/client" }
+      }
+    },
+    "StarterGui": {
+      "PingRegionHUD": { "$path": "src/gui/PingRegionHUD.rbxmx" }
+    }
+  }
+}

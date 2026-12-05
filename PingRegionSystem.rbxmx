@@ -1,0 +1,270 @@
+<roblox version="4">
+<Item class="Folder" referent="RBX32"><Properties><string name="Name">PingRegionSystem</string></Properties><Item class="Folder" referent="RBX13"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX12"><Properties><string name="Name">PingRegion</string></Properties><Item class="ModuleScript" referent="RBX11"><Properties><string name="Name">PingRegionConfig</string><ProtectedString name="Source"><![CDATA[-- VERSION: V1.0.0 (Created)
+-- TYPE: ModuleScript
+-- NAME: PingRegionConfig
+-- PLACE IN: ReplicatedStorage > PingRegion
+-- All settings for the ping + server region HUD live here.
+--
+-- WARNING: ping is measured by the CLIENT and is for DISPLAY ONLY.
+-- Never send it to the server and trust it (exploiters can fake any value).
+--
+-- Clients can read this module, so never put API keys or other secrets in it.
+
+return {
+	-- Print debug logs (server and client)
+	DEBUG = false,
+
+	-- Names
+	RemoteName = "PingRegionRemote", -- RemoteEvent the server creates in ReplicatedStorage
+	GuiName = "PingRegionHUD", -- ScreenGui in StarterGui
+	RegionAttribute = "ServerLocation", -- workspace attribute holding the server region
+
+	-- Update rates (seconds)
+	DisplayInterval = 0.5, -- how often the labels and FPS refresh
+	PingInterval = 2, -- how often a ping is sent
+	PingTimeout = 5, -- unanswered pings are forgotten after this
+	ServerCooldown = 0.5, -- server ignores faster requests (keep below PingInterval)
+
+	-- Optional HUD lines
+	ShowFPS = true,
+	ShowVersion = true, -- shows game.PlaceVersion
+
+	-- Ping thresholds (ms): below Good = good, below Okay = okay, otherwise bad
+	PingGood = 80,
+	PingOkay = 160,
+	Colors = {
+		Unknown = Color3.fromRGB(180, 180, 180),
+		Good = Color3.fromRGB(80, 255, 120),
+		Okay = Color3.fromRGB(255, 200, 60),
+		Bad = Color3.fromRGB(255, 80, 80),
+	},
+
+	-- Server region lookup (needs Game Settings > Security > Allow HTTP Requests)
+	LookupEnabled = true,
+	LookupUrl = "https://ipconfig.io/json", -- external service, no key needed
+	LookupCountryField = "country",
+	LookupRegionField = "region_name",
+
+	-- Fallback when the lookup is off or fails: rough guess from the server's UTC offset (hours)
+	UnknownRegion = "Unknown",
+	Regions = {
+		[-12] = "United States", [-11] = "United States", [-10] = "United States",
+		[-9] = "United States", [-8] = "United States", [-7] = "United States",
+		[-6] = "United States", [-5] = "United States", [-4] = "Canada",
+		[-3] = "Brazil", [-2] = "Brazil", [-1] = "Portugal",
+		[0] = "United Kingdom",
+		[1] = "Germany", [2] = "Finland", [3] = "Russia",
+		[3.5] = "Iran", [4] = "UAE", [4.5] = "Iran",
+		[5] = "Pakistan", [5.5] = "India",
+		[5.75] = "Nepal", [6] = "Bangladesh", [6.5] = "Myanmar",
+		[7] = "Thailand", [8] = "Singapore", [9] = "Japan",
+		[9.5] = "Australia", [10] = "Australia", [11] = "Australia",
+		[12] = "New Zealand",
+	},
+}
+]]></ProtectedString></Properties></Item></Item></Item><Item class="Folder" referent="RBX16"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Folder" referent="RBX15"><Properties><string name="Name">PingRegion</string></Properties><Item class="Script" referent="RBX14"><Properties><string name="Name">PingRegionServer</string><ProtectedString name="Source"><![CDATA[-- VERSION: V1.0.0 (Created)
+-- TYPE: Script
+-- NAME: PingRegionServer
+-- PLACE IN: ServerScriptService > PingRegion
+-- Finds the server's region and echoes client ping requests.
+-- In Studio the region is YOUR location (Studio runs the server on your PC).
+--
+-- WARNING: ping is measured by the CLIENT and is for DISPLAY ONLY.
+-- This script never receives a ping value. Do not add server logic that trusts one.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+
+local Config = require(ReplicatedStorage:WaitForChild("PingRegion"):WaitForChild("PingRegionConfig"))
+
+local function dbg(...)
+	if Config.DEBUG then
+		print("[PingRegionServer]", ...)
+	end
+end
+
+local remote = Instance.new("RemoteEvent")
+remote.Name = Config.RemoteName
+remote.Parent = ReplicatedStorage
+
+-- Fallback: approximate server country from its UTC offset
+local function guessRegion()
+	local tz = os.date("%z")
+	local hours = tonumber(tz:sub(2, 3)) or 0
+	local minutes = tonumber(tz:sub(4, 5)) or 0
+	local offset = hours + minutes / 60
+	if tz:sub(1, 1) == "-" then
+		offset = -offset
+	end
+	return Config.Regions[offset] or Config.Regions[math.floor(offset + 0.5)] or Config.UnknownRegion
+end
+
+local region = guessRegion()
+workspace:SetAttribute(Config.RegionAttribute, region)
+dbg("Timezone guess:", region)
+
+-- Real lookup: "Region, Country" (repeats the country if there is no region)
+if Config.LookupEnabled then
+	task.spawn(function()
+		local ok, data = pcall(function()
+			return HttpService:JSONDecode(HttpService:GetAsync(Config.LookupUrl))
+		end)
+
+		if not ok or type(data) ~= "table" or not data[Config.LookupCountryField] then
+			warn("[PingRegionServer] Location lookup failed, using timezone guess:", data)
+			return
+		end
+
+		local country = tostring(data[Config.LookupCountryField])
+		local area = data[Config.LookupRegionField]
+		if not area or area == "" then
+			area = country
+		end
+
+		region = tostring(area) .. ", " .. country
+		workspace:SetAttribute(Config.RegionAttribute, region)
+		dbg("Server location:", region)
+	end)
+end
+
+local lastRequest = {}
+
+remote.OnServerEvent:Connect(function(player, id)
+	if type(id) ~= "number" then
+		return
+	end
+	local now = os.clock()
+	if lastRequest[player] and now - lastRequest[player] < Config.ServerCooldown then
+		return
+	end
+	lastRequest[player] = now
+	remote:FireClient(player, id, region)
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	lastRequest[player] = nil
+end)
+
+dbg("Ready")
+]]></ProtectedString></Properties></Item></Item></Item><Item class="Folder" referent="RBX19"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="Folder" referent="RBX18"><Properties><string name="Name">PingRegion</string></Properties><Item class="LocalScript" referent="RBX17"><Properties><string name="Name">PingRegionClient</string><ProtectedString name="Source"><![CDATA[-- VERSION: V1.0.0 (Created)
+-- TYPE: LocalScript
+-- NAME: PingRegionClient
+-- PLACE IN: StarterPlayer > StarterPlayerScripts > PingRegion
+-- Shows server region, ping and FPS. The look lives in StarterGui > PingRegionHUD.
+--
+-- WARNING: ping is measured by the CLIENT and is for DISPLAY ONLY.
+-- Never send it to the server and trust it (exploiters can fake any value).
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage:WaitForChild("PingRegion"):WaitForChild("PingRegionConfig"))
+
+local function dbg(...)
+	if Config.DEBUG then
+		print("[PingRegionClient]", ...)
+	end
+end
+
+local remote = ReplicatedStorage:WaitForChild(Config.RemoteName)
+local player = Players.LocalPlayer
+
+local function findUI(parent, childName, timeout)
+	local obj = parent:WaitForChild(childName, timeout or 10)
+	if not obj then
+		warn("[PingRegionClient] UI piece '" .. childName .. "' missing inside " .. parent:GetFullName())
+	end
+	return obj
+end
+
+local gui = findUI(player:WaitForChild("PlayerGui"), Config.GuiName, 60)
+if not gui then return end
+local container = findUI(gui, "Container")
+if not container then return end
+local regionLabel = findUI(container, "RegionLabel")
+local pingLabel = findUI(container, "PingLabel")
+local fpsLabel = findUI(container, "FPSLabel")
+local versionLabel = findUI(container, "VersionLabel")
+if not (regionLabel and pingLabel and fpsLabel and versionLabel) then return end
+
+fpsLabel.Visible = Config.ShowFPS
+versionLabel.Visible = Config.ShowVersion
+versionLabel.Text = "Version: v" .. tostring(game.PlaceVersion)
+
+-- FPS
+local fps = 0
+local frameCount = 0
+local lastFpsUpdate = os.clock()
+
+RunService.RenderStepped:Connect(function()
+	frameCount += 1
+	local now = os.clock()
+	if now - lastFpsUpdate >= Config.DisplayInterval then
+		fps = math.floor(frameCount / (now - lastFpsUpdate))
+		frameCount = 0
+		lastFpsUpdate = now
+	end
+end)
+
+-- Ping (round trip, display only)
+local serverRegion = "..."
+local pingMs = nil
+local pending = {} -- [id] = send time
+local nextId = 0
+
+remote.OnClientEvent:Connect(function(id, region)
+	if type(region) == "string" then
+		serverRegion = region
+	end
+	local sentAt = pending[id]
+	if sentAt then
+		pending[id] = nil
+		pingMs = math.floor((os.clock() - sentAt) * 1000)
+		dbg("ping", pingMs, "ms, region", serverRegion)
+	end
+end)
+
+local function sendPing()
+	local now = os.clock()
+	for id, sentAt in pending do
+		if now - sentAt > Config.PingTimeout then
+			pending[id] = nil
+			dbg("ping", id, "timed out")
+		end
+	end
+	nextId += 1
+	pending[nextId] = now
+	remote:FireServer(nextId)
+end
+
+local function pingColor()
+	if not pingMs then
+		return Config.Colors.Unknown
+	elseif pingMs < Config.PingGood then
+		return Config.Colors.Good
+	elseif pingMs < Config.PingOkay then
+		return Config.Colors.Okay
+	end
+	return Config.Colors.Bad
+end
+
+task.spawn(function()
+	while true do
+		sendPing()
+		task.wait(Config.PingInterval)
+	end
+end)
+
+dbg("Ready")
+
+while true do
+	regionLabel.Text = "Server: " .. serverRegion
+	pingLabel.Text = "Ping: " .. (pingMs and tostring(pingMs) or "--") .. " ms"
+	pingLabel.TextColor3 = pingColor()
+	fpsLabel.Text = "FPS: " .. tostring(fps)
+	task.wait(Config.DisplayInterval)
+end
+]]></ProtectedString></Properties></Item></Item></Item><Item class="Folder" referent="RBX31"><Properties><string name="Name">StarterGui</string></Properties><Item class="ScreenGui" referent="RBX30"><Properties><string name="Name">PingRegionHUD</string><bool name="ResetOnSpawn">false</bool><token name="ScreenInsets">1</token><token name="ZIndexBehavior">1</token><int name="DisplayOrder">0</int></Properties><Item class="Frame" referent="RBX29"><Properties><string name="Name">Container</string><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><UDim2 name="Position"><XS>1</XS><XO>-12</XO><YS>0</YS><YO>8</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>210</XO><YS>0</YS><YO>78</YO></UDim2><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int></Properties><Item class="UIListLayout" referent="RBX20"><Properties><string name="Name">UIListLayout</string><UDim name="Padding"><S>0</S><O>2</O></UDim><token name="SortOrder">2</token><token name="FillDirection">1</token><token name="HorizontalAlignment">2</token><token name="VerticalAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX22"><Properties><string name="Name">RegionLabel</string><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>18</YO></UDim2><float name="BackgroundTransparency">1</float><int name="LayoutOrder">1</int><string name="Text">Server: ...</string><Color3 name="TextColor3"><R>0.8627450980392157</R><G>0.8627450980392157</G><B>0.9019607843137255</B></Color3><float name="TextSize">13</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/FredokaOne.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><float name="TextTransparency">0.35</float><token name="TextXAlignment">1</token><token name="TextYAlignment">1</token></Properties><Item class="UIStroke" referent="RBX21"><Properties><string name="Name">UIStroke</string><Color3 name="Color"><R>0.11372549019607843</R><G>0.10196078431372549</G><B>0.1803921568627451</B></Color3><float name="Thickness">1.5</float><float name="Transparency">0</float><token name="ApplyStrokeMode">0</token><token name="LineJoinMode">0</token></Properties></Item></Item><Item class="TextLabel" referent="RBX24"><Properties><string name="Name">VersionLabel</string><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>18</YO></UDim2><float name="BackgroundTransparency">1</float><int name="LayoutOrder">2</int><string name="Text">Version: v...</string><Color3 name="TextColor3"><R>0.8627450980392157</R><G>0.8627450980392157</G><B>0.9019607843137255</B></Color3><float name="TextSize">13</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/FredokaOne.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><float name="TextTransparency">0.35</float><token name="TextXAlignment">1</token><token name="TextYAlignment">1</token></Properties><Item class="UIStroke" referent="RBX23"><Properties><string name="Name">UIStroke</string><Color3 name="Color"><R>0.11372549019607843</R><G>0.10196078431372549</G><B>0.1803921568627451</B></Color3><float name="Thickness">1.5</float><float name="Transparency">0</float><token name="ApplyStrokeMode">0</token><token name="LineJoinMode">0</token></Properties></Item></Item><Item class="TextLabel" referent="RBX26"><Properties><string name="Name">PingLabel</string><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>18</YO></UDim2><float name="BackgroundTransparency">1</float><int name="LayoutOrder">3</int><string name="Text">Ping: -- ms</string><Color3 name="TextColor3"><R>0.8627450980392157</R><G>0.8627450980392157</G><B>0.9019607843137255</B></Color3><float name="TextSize">13</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/FredokaOne.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><float name="TextTransparency">0.35</float><token name="TextXAlignment">1</token><token name="TextYAlignment">1</token></Properties><Item class="UIStroke" referent="RBX25"><Properties><string name="Name">UIStroke</string><Color3 name="Color"><R>0.11372549019607843</R><G>0.10196078431372549</G><B>0.1803921568627451</B></Color3><float name="Thickness">1.5</float><float name="Transparency">0</float><token name="ApplyStrokeMode">0</token><token name="LineJoinMode">0</token></Properties></Item></Item><Item class="TextLabel" referent="RBX28"><Properties><string name="Name">FPSLabel</string><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>18</YO></UDim2><float name="BackgroundTransparency">1</float><int name="LayoutOrder">4</int><string name="Text">FPS: --</string><Color3 name="TextColor3"><R>0.8627450980392157</R><G>0.8627450980392157</G><B>0.9019607843137255</B></Color3><float name="TextSize">13</float><Font name="FontFace"><Family><url>rbxasset://fonts/families/FredokaOne.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><float name="TextTransparency">0.35</float><token name="TextXAlignment">1</token><token name="TextYAlignment">1</token></Properties><Item class="UIStroke" referent="RBX27"><Properties><string name="Name">UIStroke</string><Color3 name="Color"><R>0.11372549019607843</R><G>0.10196078431372549</G><B>0.1803921568627451</B></Color3><float name="Thickness">1.5</float><float name="Transparency">0</float><token name="ApplyStrokeMode">0</token><token name="LineJoinMode">0</token></Properties></Item></Item></Item></Item></Item></Item>
+</roblox>
