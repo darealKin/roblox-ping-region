@@ -1,13 +1,14 @@
 # roblox-ping-region
 
-A small HUD for Roblox games that shows the **server's region**, your **ping**, FPS and place version in the top-right corner.
+A small HUD for Roblox games that shows the **server's region**, your **ping** and FPS in the top-right corner.
 
 > **Ping is display only.** It is measured by the client. Never send it to the server and trust it (anti-cheat, lag compensation, matchmaking, rewards...). Exploiters can fake any value.
 
 ## Features
 - Server region as `Region, Country`, with a UTC-offset guess if the lookup fails
 - Round-trip ping, colored by quality
-- FPS and place version lines (can be turned off)
+- FPS line (can be turned off)
+- Optional add-on for a place version line
 - Real `ScreenGui`, so you can restyle it in Studio
 - One config module, debug logging toggle, per-player rate limit
 
@@ -37,6 +38,9 @@ Insert `PingRegionSystem.rbxmx` into your place (right-click Workspace > Insert 
 
 Move the items listed on the left (not the wrapper folders), then delete what's left.
 
+### Add-on: place version (optional)
+Insert `addons/PingRegionVersion.rbxmx` and move the `PingRegionVersion` LocalScript (keep its `VersionLabel` child) to `StarterPlayer > StarterPlayerScripts`. This is the same for Rojo and `.rbxmx` installs. It shows `Version: v1234` under the other lines.
+
 ## Config
 `ReplicatedStorage > PingRegion > PingRegionConfig`
 
@@ -50,7 +54,8 @@ Move the items listed on the left (not the wrapper folders), then delete what's 
 | `PingInterval` | `2` | Time between pings (s) |
 | `PingTimeout` | `5` | Forget unanswered pings after (s) |
 | `ServerCooldown` | `0.5` | Server ignores faster requests (keep below `PingInterval`) |
-| `ShowFPS` / `ShowVersion` | `true` | Toggle HUD lines |
+| `ShowFPS` | `true` | Show the FPS line |
+| `VersionPrefix` | `Version: v` | Text before the version (add-on only) |
 | `PingGood` / `PingOkay` | `80` / `160` | Color thresholds (ms) |
 | `Colors` | | `Unknown`, `Good`, `Okay`, `Bad` |
 | `LookupEnabled` | `true` | Use the external lookup |

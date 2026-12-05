@@ -26,7 +26,9 @@ return {
 
 	-- Optional HUD lines
 	ShowFPS = true,
-	ShowVersion = true, -- shows game.PlaceVersion
+
+	-- Version add-on (only used if PingRegionVersion is installed)
+	VersionPrefix = "Version: v", -- followed by game.PlaceVersion
 
 	-- Ping thresholds (ms): below Good = good, below Okay = okay, otherwise bad
 	PingGood = 80,

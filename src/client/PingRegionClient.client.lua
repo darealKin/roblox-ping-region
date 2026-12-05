@@ -37,12 +37,9 @@ if not container then return end
 local regionLabel = findUI(container, "RegionLabel")
 local pingLabel = findUI(container, "PingLabel")
 local fpsLabel = findUI(container, "FPSLabel")
-local versionLabel = findUI(container, "VersionLabel")
-if not (regionLabel and pingLabel and fpsLabel and versionLabel) then return end
+if not (regionLabel and pingLabel and fpsLabel) then return end
 
 fpsLabel.Visible = Config.ShowFPS
-versionLabel.Visible = Config.ShowVersion
-versionLabel.Text = "Version: v" .. tostring(game.PlaceVersion)
 
 -- FPS
 local fps = 0
