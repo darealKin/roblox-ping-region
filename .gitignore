@@ -1,0 +1,14 @@
+# Rojo / Roblox
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+/sourcemap.json
+/Packages/
+/ServerPackages/
+/DevPackages/
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
